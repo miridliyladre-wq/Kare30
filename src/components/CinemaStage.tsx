@@ -20,6 +20,7 @@ import {
 
 interface CinemaStageProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  mobileActions?: React.ReactNode;
   project: VideoProject;
   isPlaying: boolean;
   currentTime: number;
@@ -48,6 +49,7 @@ function formatTime(sec: number): string {
 
 export const CinemaStage: React.FC<CinemaStageProps> = ({
   canvasRef,
+  mobileActions,
   project,
   isPlaying,
   currentTime,
@@ -76,14 +78,14 @@ export const CinemaStage: React.FC<CinemaStageProps> = ({
   return (
     <section
       aria-label="Canlı sinema önizleme ve zaman çizelgesi"
-      className="h-full min-h-0 flex flex-col gap-3"
+      className="min-h-0 lg:h-full flex flex-col gap-3"
     >
       {/* Live Canvas Stage — dynamically fits remaining vertical space */}
-      <div className="flex-1 min-h-0 rounded-2xl border border-zinc-800 bg-[#111114] p-3 sm:p-4 flex flex-col">
+      <div className="lg:flex-1 min-h-0 rounded-2xl border border-zinc-800 bg-[#111114] p-3 sm:p-4 flex flex-col">
         {/* Compact Top Strip */}
         <div className="shrink-0 flex items-center justify-between gap-3 mb-2.5">
-          <div className="min-w-0 flex items-baseline gap-2">
-            <h1 className="text-sm font-semibold text-zinc-100 truncate">
+          <div className="min-w-0 flex flex-col items-start lg:flex-row lg:items-baseline lg:gap-2">
+            <h1 className="max-w-full text-sm font-semibold text-zinc-100 truncate">
               {project.title}
             </h1>
             <span className="text-xs text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
@@ -94,6 +96,7 @@ export const CinemaStage: React.FC<CinemaStageProps> = ({
             <button
               type="button"
               onClick={onToggleSafeZones}
+              aria-label="Rehber"
               title="Reels / TikTok güvenli alan rehberi"
               className={`h-7 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 ${
                 showSafeZones
@@ -102,7 +105,7 @@ export const CinemaStage: React.FC<CinemaStageProps> = ({
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
-              Rehber
+              <span className="hidden lg:inline">Rehber</span>
             </button>
             <button
               type="button"
@@ -116,7 +119,7 @@ export const CinemaStage: React.FC<CinemaStageProps> = ({
         </div>
 
         {/* Auto-fit Viewport Container */}
-        <div className="flex-1 min-h-0 w-full flex items-center justify-center bg-[#060608] rounded-xl border border-zinc-800/80 p-2.5 overflow-hidden">
+        <div className="h-[clamp(9rem,35dvh,20rem)] lg:h-auto lg:flex-1 min-h-0 w-full flex items-center justify-center bg-[#060608] rounded-xl border border-zinc-800/80 p-2.5 overflow-hidden">
           <canvas
             ref={canvasRef}
             onClick={onTogglePlay}
@@ -170,6 +173,8 @@ export const CinemaStage: React.FC<CinemaStageProps> = ({
           </button>
         </div>
       </div>
+
+      {mobileActions}
 
       {/* Compact 30-Second Timeline Strip */}
       <div className="shrink-0 rounded-2xl border border-zinc-800 bg-[#111114] px-3.5 py-2.5">

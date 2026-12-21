@@ -22,7 +22,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   return (
     <header className="shrink-0 z-30 border-b border-zinc-800/80 bg-[#09090B]">
-      <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6">
+      <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-3 lg:gap-8 px-4 sm:px-6">
         {/* Zone 1: Single-element Brand Wordmark */}
         <button
           type="button"
@@ -35,7 +35,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Zone 2: Clean single-line text navigation links */}
         <nav
           aria-label="Ana gezinme"
-          className="flex items-center gap-5 sm:gap-7 overflow-x-auto"
+          className="flex min-w-0 items-center gap-3 sm:gap-7 overflow-x-auto"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
 
         {/* Zone 3: Single primary CTA */}
-        <div className="shrink-0">
+        <div className={activeTab === "studio" ? "hidden shrink-0 lg:block" : "shrink-0"}>
           <button
             type="button"
             onClick={onOpenExport}

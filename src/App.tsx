@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AudioLines,
+  ChevronDown,
+  Download,
   Film,
   ImagePlus,
   Layers,
@@ -100,7 +102,10 @@ const STUDIO_SUBTABS: {
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("studio");
   const [studioSubTab, setStudioSubTab] = useState<StudioSubTab>("idea");
-  const [mobilePane, setMobilePane] = useState<"preview" | "tools">("preview");
+  const [mobileEditOpen, setMobileEditOpen] = useState(false);
+  const [mobileAdvancedOpen, setMobileAdvancedOpen] = useState(false);
+  const mobileFileInput = useRef<HTMLInputElement | null>(null);
+  const mobileMusicInput = useRef<HTMLInputElement | null>(null);
 
   const [project, setProject] = useState<VideoProject>(() =>
     createInitialProject()
@@ -752,41 +757,72 @@ export default function App() {
       )}
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeTab === "studio" && (
-          <div className="mx-auto h-full max-w-[1440px] px-4 sm:px-6 py-3 flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-4 min-h-0">
-            {/* Mobile-only pane switch */}
-            <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1 p-1 rounded-xl border border-zinc-800 bg-[#111114]">
-              <button
-                type="button"
-                onClick={() => setMobilePane("preview")}
-                className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
-                  mobilePane === "preview"
-                    ? "bg-zinc-100 text-zinc-950"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                Önizleme & Sahneler
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobilePane("tools")}
-                className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
-                  mobilePane === "tools"
-                    ? "bg-zinc-100 text-zinc-950"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                Düzenleme Araçları
-              </button>
-            </div>
-
-            {/* LEFT / MAIN FOCAL ANCHOR: Live Cinema Preview + Compact 30s Timeline */}
-            <div
-              className={`lg:col-span-7 flex-1 lg:h-full min-h-0 flex-col ${
-                mobilePane === "preview" ? "flex" : "hidden lg:flex"
-              }`}
-            >
+          <div className="mx-auto h-full max-w-[1440px] min-h-0 overflow-y-auto lg:overflow-hidden px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-3 flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-4">
+            <div className="lg:col-span-7 lg:h-full min-h-0 shrink-0 flex flex-col">
               <CinemaStage
                 canvasRef={canvasRef}
+                mobileActions={
+                  <section aria-label="Telefonda hızlı düzenleme" className="lg:hidden shrink-0 rounded-2xl border border-zinc-800 bg-[#111114] p-2.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => mobileFileInput.current?.click()}
+                        className="min-h-11 rounded-lg border border-zinc-700 bg-zinc-900 px-1.5 text-xs font-semibold flex flex-col justify-center items-center gap-1"
+                      >
+                        <ImagePlus aria-hidden="true" className="size-4" />
+                        {selectedScene?.assetKey ? "Klip ekle" : "Klibi değiştir"}
+                      </button>
+                      <button
+                        type="button"
+                        aria-controls="mobile-quick-edit"
+                        aria-expanded={mobileEditOpen}
+                        onClick={() => setMobileEditOpen((open) => !open)}
+                        className={`min-h-11 rounded-lg border px-1.5 text-xs font-semibold flex flex-col justify-center items-center gap-1 ${mobileEditOpen ? "border-rose-500/70 bg-rose-950/30" : "border-zinc-700 bg-zinc-900"}`}
+                      >
+                        <AudioLines aria-hidden="true" className="size-4" />
+                        Yazı ve ses
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openExportModal}
+                        className="min-h-11 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] px-1.5 text-xs font-semibold text-white flex flex-col justify-center items-center gap-1"
+                      >
+                        <Download aria-hidden="true" className="size-4" />
+                        İndir
+                      </button>
+                    </div>
+                    <input ref={mobileFileInput} type="file" accept="image/*,video/*" onChange={handleUploadSceneMedia} hidden />
+                    <input ref={mobileMusicInput} type="file" accept="audio/*" onChange={handleUploadCustomMusic} hidden />
+                    <div id="mobile-quick-edit" hidden={!mobileEditOpen}>
+                      <div className="mt-3 min-w-0 space-y-2.5 border-t border-zinc-800 pt-3">
+                        <label htmlFor="mobile-caption" className="block text-xs font-medium text-zinc-200">
+                          Seçili sahnenin yazısı
+                        </label>
+                        <textarea id="mobile-caption" rows={2} maxLength={90}
+                          value={selectedScene?.caption || ""}
+                          onChange={(e) => updateSelectedScene({ caption: e.target.value })}
+                          className="block w-full resize-none rounded-lg border border-zinc-700 bg-[#0D0D10] p-2 text-base text-white focus:border-rose-400"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" className="min-h-10 rounded-lg border border-zinc-700 px-2 text-xs font-medium"
+                            onClick={() => mobileMusicInput.current?.click()}>
+                            {project.customMusicUrl ? "Müziği değiştir" : "Müzik ekle"}
+                          </button>
+                          <button type="button" className="min-h-10 rounded-lg border border-zinc-700 px-2 text-xs font-medium"
+                            onClick={() => {
+                              setStudioSubTab("audio");
+                              setMobileAdvancedOpen(true);
+                              requestAnimationFrame(() => document.getElementById("advanced-studio-tools")?.scrollIntoView({ block: "start" }));
+                            }}
+                            aria-expanded={mobileAdvancedOpen && studioSubTab === "audio"} aria-controls="advanced-studio-tools">
+                            Seslendirme
+                          </button>
+                        </div>
+                        {project.customMusicName && <p className="truncate text-xs text-zinc-400">{project.customMusicName}</p>}
+                      </div>
+                    </div>
+                  </section>
+                }
                 project={project}
                 isPlaying={isPlaying}
                 currentTime={currentTime}
@@ -818,12 +854,15 @@ export default function App() {
               />
             </div>
 
-            {/* RIGHT PANEL: Clean Sub-Tabbed Studio Controls + Compact Sponsor Bar */}
-            <div
-              className={`lg:col-span-5 flex-1 lg:h-full min-h-0 flex-col gap-3 ${
-                mobilePane === "tools" ? "flex" : "hidden lg:flex"
-              }`}
-            >
+            <button type="button"
+              className="lg:hidden shrink-0 min-h-11 rounded-xl border border-zinc-800 bg-[#111114] px-3 flex items-center justify-between text-sm text-zinc-200"
+              aria-controls="advanced-studio-tools" aria-expanded={mobileAdvancedOpen}
+              onClick={() => setMobileAdvancedOpen((open) => !open)}>
+              Gelişmiş düzenleme
+              <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${mobileAdvancedOpen ? "rotate-180" : ""}`} />
+            </button>
+            <div id="advanced-studio-tools"
+              className={`lg:flex lg:col-span-5 lg:flex-1 lg:h-full min-h-0 flex-col gap-3 ${mobileAdvancedOpen ? "flex shrink-0" : "hidden"}`}>
               <div className="flex-1 min-h-0 rounded-2xl border border-zinc-800 bg-[#111114] flex flex-col overflow-hidden">
                 {/* Clean 4-Sub-Tab Header */}
                 <div
@@ -855,7 +894,7 @@ export default function App() {
                 </div>
 
                 {/* Active Sub-Tab Body */}
-                <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+                <div className="flex-1 min-h-0 overflow-visible lg:overflow-y-auto p-4 sm:p-5">
                   {/* SUB-TAB 1: Hızlı Fikir (AI Yönetmen) */}
                   {studioSubTab === "idea" && (
                     <form
