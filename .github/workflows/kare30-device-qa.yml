@@ -1,0 +1,63 @@
+name: Kare 30 device QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/kare30-device-tests]
+permissions:
+  contents: read
+env:
+  CI: 'true'
+  CAP_TELEMETRY_DISABLED: '1'
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts && npm test
+      - run: npm run build && npx cap add android && npm run mobile:sync -- test android
+      - run: sdkmanager 'platforms;android-37'
+      - run: bash gradlew --no-daemon :app:assembleDebug :app:bundleRelease
+        working-directory: android
+      - name: Verify test metadata
+        run: |
+          grep -q 'ca-app-pub-3940256099942544~3347511713' android/app/src/main/AndroidManifest.xml
+          grep -q 'com.kare30.studio' android/app/build.gradle
+          grep -q 'com.getcapacitor.community.admob.AdMob' android/app/src/main/assets/capacitor.plugins.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kare30-Android-QA-Google-test-ads
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
+  ios-simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts && npm test
+      - run: npm run build && npx cap add ios --packagemanager SPM && npm run mobile:sync -- test ios
+      - name: Build iOS simulator only (not an IPA)
+        run: |
+          /usr/libexec/PlistBuddy -c 'Print :GADApplicationIdentifier' ios/App/App/Info.plist | grep -Fx 'ca-app-pub-3940256099942544~1458002511'
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-ios CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kare30-iOS-Simulator-Only-Not-Installable-on-iPhone
+          path: build-ios/Build/Products/Debug-iphonesimulator/App.app
+          if-no-files-found: error
+          retention-days: 7
