@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -10,15 +10,13 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { SPONSOR_CAMPAIGNS } from "../data/presets";
 import { LoadedMedia } from "../engine/cinemaCanvas";
 import { exportProjectVideo, ExportResult } from "../engine/videoExporter";
-import { showNativeRewardedAd } from "../services/adService";
+import { canOfferReward, canOpenAdPrivacy, openAdPrivacy, showNativeRewardedAd } from "../services/adService";
 import { getTotalDuration, VideoProject } from "../types/studio";
 
 interface ExportAdModalProps {
   isOpen: boolean;
-  initialMode: "export" | "reward_only";
   project: VideoProject;
   mediaMap: Map<string, LoadedMedia>;
   hdCredits: number;
@@ -27,7 +25,7 @@ interface ExportAdModalProps {
   onClose: () => void;
 }
 
-type ModalPhase = "select" | "watching_ad" | "rendering" | "done" | "error";
+type ModalPhase = "select" | "rendering" | "done" | "error";
 
 interface QualityAnalysis {
   summary: string;
@@ -37,7 +35,6 @@ interface QualityAnalysis {
 
 export const ExportAdModal: React.FC<ExportAdModalProps> = ({
   isOpen,
-  initialMode,
   project,
   mediaMap,
   hdCredits,
@@ -45,12 +42,11 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
   onEarnCredit,
   onClose,
 }) => {
-  const [phase, setPhase] = useState<ModalPhase>(
-    initialMode === "reward_only" ? "watching_ad" : "select"
-  );
-  const [adSecondsLeft, setAdSecondsLeft] = useState(5);
-  const [adCampaignIndex, setAdCampaignIndex] = useState(0);
-  const [pendingHdAfterAd, setPendingHdAfterAd] = useState(false);
+  const [phase, setPhase] = useState<ModalPhase>("select");
+  const [adStatus, setAdStatus] = useState("");
+  const [adBusy, setAdBusy] = useState(false);
+  const rewardRequest = useRef<AbortController | null>(null);
+  const rewardAvailable = canOfferReward();
   const [renderProgress, setRenderProgress] = useState(0);
   const [exportQuality, setExportQuality] = useState<"720p" | "1080p">("1080p");
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
@@ -64,51 +60,26 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
   const [qaError, setQaError] = useState<string | null>(null);
 
   const totalDuration = getTotalDuration(project.scenes);
-  const campaign = SPONSOR_CAMPAIGNS[adCampaignIndex % SPONSOR_CAMPAIGNS.length];
-
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
+    setAdStatus("");
+    setAdBusy(false);
     setRenderProgress(0);
     setExportResult(null);
+    setDownloadUrl(null);
     setQaResult(null);
     setQaError(null);
-    setAdCampaignIndex(Math.floor(Math.random() * SPONSOR_CAMPAIGNS.length));
-
-    if (initialMode === "reward_only") {
-      setPendingHdAfterAd(false);
-      // Try native Android/iOS AdMob rewarded video first when running in Capacitor
-      showNativeRewardedAd().then((nativeResult) => {
-        if (nativeResult === true) {
-          onEarnCredit();
-          setPhase("select");
-        } else {
-          setAdSecondsLeft(5);
-          setPhase("watching_ad");
-        }
-      });
-    } else {
-      setPendingHdAfterAd(false);
-      setPhase("select");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialMode]);
-
-  useEffect(() => {
+    setPhase("select");
     return () => {
-      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      rewardRequest.current?.abort();
+      rewardRequest.current = null;
     };
+  }, [isOpen]);
+
+  useEffect(() => () => {
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   }, [downloadUrl]);
-
-  useEffect(() => {
-    if (!isOpen || phase !== "watching_ad") return;
-    if (adSecondsLeft <= 0) return;
-
-    const timer = window.setTimeout(() => {
-      setAdSecondsLeft((s) => Math.max(0, s - 1));
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [isOpen, phase, adSecondsLeft]);
 
   if (!isOpen) return null;
 
@@ -122,6 +93,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
   };
 
   const startRender = async (quality: "720p" | "1080p", watermark: boolean, useCredit = false) => {
+    rewardRequest.current?.abort();
     setExportQuality(quality);
     setRenderProgress(0);
     setErrorMsg(null);
@@ -130,7 +102,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
       const result = await exportProjectVideo({
         project,
         mediaMap,
-              quality,
+        quality,
         watermark,
         onProgress: (pct) => setRenderProgress(pct),
       });
@@ -149,29 +121,34 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
   };
 
   const handleChoose1080p = async () => {
+    if (rewardRequest.current) return;
     if (hdCredits > 0) {
-      startRender("1080p", false, true);
+      void startRender("1080p", false, true);
       return;
     }
-    // Check native AdMob Rewarded Video on Android/iOS first
-    const nativeReward = await showNativeRewardedAd();
-    if (nativeReward === true) {
-      startRender("1080p", false);
-      return;
-    }
-    setPendingHdAfterAd(true);
-    setAdSecondsLeft(5);
-    setPhase("watching_ad");
+    if (!rewardAvailable) return;
+    const request = new AbortController();
+    rewardRequest.current = request;
+    setAdBusy(true);
+    setAdStatus("Ödüllü reklam hazırlanıyor…");
+    const result = await showNativeRewardedAd(request.signal);
+    if (result === "earned") onEarnCredit();
+    if (rewardRequest.current !== request) return;
+    rewardRequest.current = null;
+    setAdBusy(false);
+    if (request.signal.aborted) return;
+    setAdStatus(result === "earned"
+      ? "Bir 1080p indirme hakkı kazandın. İndirmeyi şimdi başlatabilirsin."
+      : result === "closed"
+        ? "Reklam tamamlanmadı; 1080p hakkı verilmedi. 720p indirme açık."
+        : "Şu anda ödüllü reklam kullanılamıyor. 720p reklamsız indirebilirsin.");
   };
 
-  const handleFinishRewardAd = () => {
-    if (pendingHdAfterAd) {
-      setPendingHdAfterAd(false);
-      startRender("1080p", false);
-    } else {
-      onEarnCredit();
-      setPhase("select");
-    }
+  const handleAdPrivacy = async () => {
+    const result = await openAdPrivacy();
+    setAdStatus(result === "opened" ? "Reklam gizlilik seçenekleri güncellendi."
+      : result === "not-required" ? "Bu oturum için ek reklam gizlilik formu gerekmiyor."
+      : "Gizlilik seçenekleri şu anda açılamadı.");
   };
 
   const handleRunQualityCheck = async () => {
@@ -232,13 +209,9 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
               id="export-modal-title"
               className="text-lg font-bold tracking-tight text-white"
             >
-              {phase === "watching_ad"
-                ? "Sponsorlu Reklam Molası"
-                : phase === "rendering"
-                  ? "Sinematik Video İşleniyor"
-                  : phase === "done"
-                    ? "Videonuz Hazır"
-                    : "Videoyu Dışa Aktar"}
+              {phase === "rendering"
+                ? "Sinematik Video İşleniyor"
+                : phase === "done" ? "Videonuz Hazır" : "Videoyu Dışa Aktar"}
             </h2>
             <p className="mt-1 text-xs text-zinc-400 tabular-nums">
               {project.title} · {totalDuration.toFixed(1)} sn · {project.aspectRatio}
@@ -319,17 +292,18 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
                   <p className="mt-0.5 text-xs text-zinc-400">
                     {hdCredits > 0
                       ? `Mevcut ${hdCredits} ücretsiz HD hakkınızdan 1 adet kullanılır.`
-                      : "5 saniyelik kısa ödüllü reklam sonrası tamamen ücretsiz ve filigransız indirin."}
+                      : rewardAvailable ? "Bir ödüllü reklamı tamamlayarak bir 1080p indirme hakkı kazan." : "Bu sürümde ödüllü reklam kullanılamıyor. 720p reklamsız indirme açık."}
                   </p>
                 </div>
                 <span className="text-xs font-mono tabular-nums text-zinc-300 shrink-0">
-                  {hdCredits > 0 ? "1 Hak" : "5 sn Reklam"}
+                  {hdCredits > 0 ? "1 Hak" : rewardAvailable ? "İsteğe bağlı" : "Kullanılamıyor"}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleChoose1080p}
-                className="mt-3 w-full h-10 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+                disabled={adBusy || (hdCredits <= 0 && !rewardAvailable)}
+                className="mt-3 w-full min-h-10 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] px-2 py-1 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {hdCredits > 0 ? (
                   <>
@@ -339,12 +313,19 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
                 ) : (
                   <>
                     <Play className="w-4 h-4" />
-                    5 sn Reklam İzle ve 1080p İndir
+                    {adBusy ? "Reklam hazırlanıyor…" : "Reklam izle, 1080p hakkı kazan"}
                   </>
                 )}
               </button>
             </div>
 
+            {adStatus && <p role="status" className="text-xs text-zinc-200">{adStatus}</p>}
+            {canOpenAdPrivacy() && (
+              <button type="button" disabled={adBusy} onClick={handleAdPrivacy}
+                className="min-h-10 text-xs underline text-zinc-300">
+                Reklam gizlilik seçenekleri
+              </button>
+            )}
             <div className="rounded-xl border border-zinc-800 bg-[#141418] p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -352,7 +333,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
                     720p HD · Hızlı İndirme
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    Reklam beklemeden anında indirilir. Sağ alt köşede küçük Kare30 imzası yer alır.
+                    Reklam izlemeden dışa aktarılır. Sağ alt köşede küçük Kare30 imzası yer alır.
                   </p>
                 </div>
                 <span className="text-xs font-mono text-zinc-400 shrink-0">
@@ -366,69 +347,6 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
               >
                 <Film className="w-4 h-4" />
                 720p Olarak Hemen İndir
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* PHASE 2: Interactive 5-Second Rewarded Sponsor Ad */}
-        {phase === "watching_ad" && (
-          <div className="mt-5">
-            <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-              <div className="relative h-56 w-full">
-                <img
-                  src={campaign.previewImage}
-                  alt={campaign.brand}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/25" />
-                <div className="absolute top-3 left-3 right-3 flex items-center justify-between text-xs text-zinc-200">
-                  <span className="font-medium">
-                    Sponsorlu · {campaign.brand}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {adSecondsLeft > 0
-                      ? `Ödül için ${adSecondsLeft} sn`
-                      : "Ödül açıldı"}
-                  </span>
-                </div>
-                <div className="absolute bottom-4 left-4 right-4">
-                  <p className="text-base font-bold text-white leading-snug">
-                    {campaign.headline}
-                  </p>
-                  <p className="mt-1 text-xs text-zinc-300 leading-relaxed">
-                    {campaign.body}
-                  </p>
-                </div>
-              </div>
-              <div className="h-1 w-full bg-zinc-800">
-                <div
-                  className="h-full bg-[#E11D48] transition-all duration-1000 ease-linear"
-                  style={{ width: `${((5 - adSecondsLeft) / 5) * 100}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <p className="text-xs text-zinc-400">
-                Sponsor desteği Kare30 stüdyosunu ücretsiz tutar.
-              </p>
-              <button
-                type="button"
-                disabled={adSecondsLeft > 0}
-                onClick={handleFinishRewardAd}
-                className={`h-10 px-4 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                  adSecondsLeft > 0
-                    ? "bg-zinc-800 text-zinc-500 cursor-not-allowed"
-                    : "bg-[#E11D48] text-white hover:bg-[#BE123C]"
-                }`}
-              >
-                {adSecondsLeft > 0
-                  ? `Bekleyin (${adSecondsLeft}s)`
-                  : pendingHdAfterAd
-                    ? "1080p Üretimi Başlat"
-                    : "+1 HD Hakkını Al"}
               </button>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import React from "react";
 
-export type ActiveTab = "studio" | "templates" | "projects" | "sponsors";
+export type ActiveTab = "studio" | "templates" | "projects";
 
 interface TopBarProps {
   activeTab: ActiveTab;
@@ -12,7 +12,6 @@ const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
   { id: "studio", label: "Stüdyo" },
   { id: "templates", label: "Şablonlar" },
   { id: "projects", label: "Projelerim" },
-  { id: "sponsors", label: "Reklam & HD" },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({

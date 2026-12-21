@@ -1,30 +1,28 @@
 # Kare30 — 30 Saniyelik Sinematik Sosyal Medya Video Stüdyosu
 
-Reels, TikTok ve YouTube Shorts için **en fazla 30 saniyelik**, yüksek gerçekçilikli, basit kullanımlı ve reklam destekli video stüdyosu. Web (PWA), **Android** ve **iOS** paketlemeye hazırdır.
+Reels, TikTok ve YouTube Shorts için **en fazla 30 saniyelik**, yüksek gerçekçilikli, kısa video düzenleme stüdyosu. Web önizlemesi ve Android/iOS paket hazırlığı vardır.
 
 ## Temel Özellikler
 
-- **Tek Ekran Stüdyo:** Sayfa kaydırmadan canlı önizleme, 30 sn sahne şeridi ve `Fikir · Sahne · Görünüm · Ses` alt sekmeleri.
-- **Gerçekçi Sinema Motoru (Cihazda 60fps):** 5 sinema renk profili (LUT), 35mm film greni, lens gölgesi, yumuşak/hızlı geçişler, kamera hareketleri ve kelime bazlı kinetik altyazılar.
+- **Tek Ekran Stüdyo:** Kalıcı önizleme, 30 sn sahne şeridi ve telefonda **Klip ekle · Yazı ve ses · İndir** akışı.
+- **Sinema görünümü:** 5 sinema renk profili (LUT), 35mm film greni, lens gölgesi, yumuşak/hızlı geçişler, kamera hareketleri ve kelime bazlı kinetik altyazılar.
 - **Ücretsiz Gemini API Desteği:**
   - `gemini-helium`: Tek cümleden 30 sn altı sahne planı, altyazı güçlendirme ve video kalite analizi.
   - `gemini-3.8-flash-lite-tts`: Doğal Türkçe stüdyo seslendirme (WAV).
-- **Reklam Destekli Gelir Modeli:**
-  - Web: Google AdSense (`VITE_ADSENSE_CLIENT_ID`, `VITE_ADSENSE_BANNER_SLOT`)
-  - Android & iOS: Google AdMob Banner + 5 sn Ödüllü Reklam (`@capacitor-community/admob`) ile ücretsiz **1080p Full HD filigransız** dışa aktarım.
+- **İndirme:** 720p reklamsız; Android/iOS’ta 1080p için isteğe bağlı tek ödüllü reklam noktası.
 
 ---
 
 ## Kurulum ve Çalıştırma (Web)
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 # .env içine ücretsiz GEMINI_API_KEY anahtarınızı ekleyin
 npm run dev
 ```
 
-Doğrulama: `npm test` kayıt/medya regresyonlarını, `npm run lint` tipleri denetler.
+Doğrulama: `npm test` kayıt, medya ve ödül regresyonlarını, `npm run lint` tipleri denetler.
 
 ### Proje kaydı ve dışa aktarma
 
@@ -41,27 +39,24 @@ npm run start
 
 ---
 
-## Android ve iOS Uygulaması Oluşturma (Capacitor)
-
-Bu repo `capacitor.config.ts` ve `mobile/` yapılandırmasıyla Android ve iOS derlemesine hazırdır.
+## Android ve iOS test paketi (Capacitor)
 
 ```bash
-# 1. Web derlemesini üretin
+npm ci
 npm run build
-
-# 2. Capacitor ve AdMob eklentilerini kurun
-npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/ios @capacitor-community/admob
-
-# 3. Android ve iOS projelerini oluşturun
 npx cap add android
+# iOS tarafında, Xcode bulunan macOS'ta bir kez:
 npx cap add ios
-npx cap sync
+npm run mobile:sync -- test android
+# iOS için: npm run mobile:sync -- test ios
 ```
 
-### Android (.apk / .aab)
-1. `mobile/android-manifest-admob.xml` içindeki `APPLICATION_ID` ve izinleri `android/app/src/main/AndroidManifest.xml` dosyasına ekleyin.
-2. `npx cap open android` komutuyla Android Studio'da açıp **Build > Generate Signed Bundle / APK** ile derleyin.
+Test modu Google'ın örnek uygulama ve ödüllü birim kimliklerini birlikte kullanır. Canlı reklam isteği göndermez. Reklam görünmüyorsa, kapatılırsa ya da izin yoksa yeni 1080p hakkı verilmez; reklamsız 720p çalışmaya devam eder. Bir reklamı tamamlayınca bir 1080p indirme hakkı eklenir; hak ancak dosya başarılı üretildikten sonra kullanılır. Eski sürümdeki kaydedilmiş haklar korunur.
 
-### iOS (.ipa)
-1. `mobile/ios-info-plist-admob.xml` içindeki `GADApplicationIdentifier` ve izinleri `ios/App/App/Info.plist` dosyasına ekleyin.
-2. `npx cap open ios` komutuyla Xcode'da açıp imzalayarak App Store / TestFlight'a gönderin.
+Ödüllü reklam yalnızca dışa aktarma penceresinden, kullanıcı özellikle istediğinde açılır. Web’de reklam çağrısı yapılmaz. Açılış reklamı, banner, zorunlu geçiş ve sahte sponsor sayacı yok.
+
+### Canlı sürüm kapısı
+
+Önce Android ve iOS'ta Google test reklamıyla kazanma, erken kapatma ve ağ hatası; ayrıca 720p/1080p dosya indirme veya paylaşımı denenmelidir. Canlıya geçmeden önce mağaza kaydı/AdMob hazırlığı ve ilgili Google UMP gizlilik mesajlarını, reklam açıklaması ve gizlilik beyanlarını tamamlayın. `npm run mobile:sync -- live android` (veya `ios`) canlı uygulama kimliğini doğru platforma yazar ve aynı kipte web varlıklarını üretir; bu komut **mağazaya göndermez**. Canlı kod UMP olumlu yanıt vermedikçe istek yapmaz; kişiselleştirilmemiş istek kullanır ve ATT izni istemez.
+
+`com.kare30.studio` tek uygulama kimliğidir. Android ve iOS, AdMob’da ayrı kayıtlar ve iki ayrı reklam birimi kullanır; biri diğer platformda kullanılmaz.

@@ -1,153 +1,98 @@
-/**
- * Unified Ad Service for Kare30
- * - Web: loads Google AdSense when VITE_ADSENSE_CLIENT_ID is provided
- * - Android & iOS (Capacitor): bridges to @capacitor-community/admob Banner & Rewarded Video Ads
- * - Fallback: seamless built-in native sponsor & 5s rewarded ad experience
- */
+import { Capacitor } from "@capacitor/core";
 
-export type AdPlatform = "web" | "android" | "ios";
-
-interface CapacitorAdMobPlugin {
-  initialize: (opts?: { testingDevices?: string[]; initializeForTesting?: boolean }) => Promise<void>;
-  showBanner: (opts: {
-    adId: string;
-    adSize?: string;
-    position?: string;
-    isTesting?: boolean;
-  }) => Promise<void>;
-  hideBanner: () => Promise<void>;
-  prepareRewardVideoAd: (opts: { adId: string; isTesting?: boolean }) => Promise<void>;
-  showRewardVideoAd: () => Promise<{ type?: string; amount?: number }>;
-}
-
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  getPlatform?: () => string;
-  Plugins?: {
-    AdMob?: CapacitorAdMobPlugin;
-  };
-}
-
-// Google official AdMob test IDs (safe for Android Studio & Xcode testing)
-const TEST_IDS = {
-  android: {
-    banner: "ca-app-pub-3940256099942544/6300978111",
-    rewarded: "ca-app-pub-3940256099942544/5224354917",
-  },
-  ios: {
-    banner: "ca-app-pub-3940256099942544/2934735716",
-    rewarded: "ca-app-pub-3940256099942544/1712485313",
-  },
+type AdMode = "off" | "test" | "live";
+type MobilePlatform = "android" | "ios";
+export type RewardResult = "earned" | "closed" | "unavailable" | "consent";
+const mode = (import.meta.env?.VITE_ADMOB_MODE || "off") as AdMode;
+const DEMO_PUBLISHER = "ca-app-pub-3940256099942544";
+const testIds: Record<MobilePlatform, string> = {
+  android: `${DEMO_PUBLISHER}/5224354917`,
+  ios: `${DEMO_PUBLISHER}/1712485313`,
+};
+const liveIds: Record<MobilePlatform, string> = {
+  android: "ca-app-pub-9920257812770003/4330033646",
+  ios: "ca-app-pub-9920257812770003/8865687798",
 };
 
-export function getAdPlatform(): AdPlatform {
-  if (typeof window === "undefined") return "web";
-  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (cap?.isNativePlatform?.()) {
-    const p = cap.getPlatform?.();
-    if (p === "android") return "android";
-    if (p === "ios") return "ios";
-  }
-  return "web";
+export function selectRewardUnit(platform: string, requestMode: string) {
+  if (platform !== "android" && platform !== "ios") return null;
+  if (requestMode === "test") return { id: testIds[platform], testing: true };
+  if (requestMode === "live") return { id: liveIds[platform], testing: false };
+  return null;
 }
 
-export function getWebAdSenseConfig(): {
-  clientId: string;
-  bannerSlot: string;
-  enabled: boolean;
-} {
-  const clientId = (import.meta.env.VITE_ADSENSE_CLIENT_ID || "").trim();
-  const bannerSlot = (import.meta.env.VITE_ADSENSE_BANNER_SLOT || "").trim();
-  return {
-    clientId,
-    bannerSlot,
-    enabled: clientId.startsWith("ca-pub-") && bannerSlot.length > 0,
-  };
+function configuredUnit() {
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable("AdMob")) return null;
+  return selectRewardUnit(Capacitor.getPlatform(), mode);
 }
 
-let adSenseScriptPromise: Promise<void> | null = null;
+export function canOfferReward(): boolean {
+  return configuredUnit() !== null;
+}
 
-export function ensureAdSenseScript(clientId: string): Promise<void> {
-  if (typeof document === "undefined") return Promise.resolve();
-  if (adSenseScriptPromise) return adSenseScriptPromise;
+export function canOpenAdPrivacy(): boolean {
+  return mode === "live" && canOfferReward();
+}
 
-  adSenseScriptPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-kare30-adsense="true"]'
-    );
-    if (existing) {
-      resolve();
-      return;
-    }
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
-    script.crossOrigin = "anonymous";
-    script.dataset.kare30Adsense = "true";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("AdSense script failed"));
-    document.head.appendChild(script);
+function deadline<T>(task: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("AdMob timeout")), ms);
+    task.then(resolve, reject).finally(() => clearTimeout(timer));
   });
-
-  return adSenseScriptPromise;
 }
 
-let nativeAdMobInitialized = false;
-
-export async function initializeMobileAds(): Promise<boolean> {
-  const platform = getAdPlatform();
-  if (platform === "web") return false;
-  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  const admob = cap?.Plugins?.AdMob;
-  if (!admob) return false;
-
-  if (!nativeAdMobInitialized) {
-    await admob.initialize({ initializeForTesting: true });
-    nativeAdMobInitialized = true;
-  }
-
-  const bannerId =
-    platform === "android"
-      ? (import.meta.env.VITE_ADMOB_ANDROID_BANNER_ID || "").trim() || TEST_IDS.android.banner
-      : (import.meta.env.VITE_ADMOB_IOS_BANNER_ID || "").trim() || TEST_IDS.ios.banner;
-
+export async function openAdPrivacy(): Promise<"opened" | "not-required" | "unavailable"> {
+  if (!canOpenAdPrivacy() || busy) return "unavailable";
   try {
-    await admob.showBanner({
-      adId: bannerId,
-      adSize: "ADAPTIVE_BANNER",
-      position: "BOTTOM_CENTER",
-      isTesting: bannerId === TEST_IDS[platform].banner,
-    });
+    const { AdMob } = await import("@capacitor-community/admob");
+    const info = await deadline(AdMob.requestConsentInfo(), 8000);
+    if (info.privacyOptionsRequirementStatus !== "REQUIRED") return "not-required";
+    await AdMob.showPrivacyOptionsForm();
+    return "opened";
   } catch {
-    // Banner errors are non-blocking
+    return "unavailable";
   }
-  return true;
 }
 
-/**
- * Triggers a native Android/iOS AdMob Rewarded Video Ad if running inside Capacitor.
- * Returns true if native rewarded ad completed, or null if web fallback should run.
- */
-export async function showNativeRewardedAd(): Promise<boolean | null> {
-  const platform = getAdPlatform();
-  if (platform === "web") return null;
-  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
-  const admob = cap?.Plugins?.AdMob;
-  if (!admob) return null;
+export function validReward(reward: unknown): boolean {
+  if (!reward || typeof reward !== "object") return false;
+  const value = reward as { amount?: unknown; type?: unknown };
+  return typeof value.amount === "number" && Number.isFinite(value.amount) &&
+    value.amount >= 1 && typeof value.type === "string" && Boolean(value.type.trim());
+}
 
-  const rewardedId =
-    platform === "android"
-      ? (import.meta.env.VITE_ADMOB_ANDROID_REWARDED_ID || "").trim() || TEST_IDS.android.rewarded
-      : (import.meta.env.VITE_ADMOB_IOS_REWARDED_ID || "").trim() || TEST_IDS.ios.rewarded;
+let initialized = false;
+let busy = false;
 
+export async function showNativeRewardedAd(signal?: AbortSignal): Promise<RewardResult> {
+  const unit = configuredUnit();
+  if (!unit || busy || signal?.aborted) return "unavailable";
+  busy = true;
   try {
-    await admob.prepareRewardVideoAd({
-      adId: rewardedId,
-      isTesting: rewardedId === TEST_IDS[platform].rewarded,
-    });
-    const reward = await admob.showRewardVideoAd();
-    return Boolean(reward);
-  } catch {
-    return null;
+    const { AdMob, AdmobConsentStatus } = await import("@capacitor-community/admob");
+    if (!unit.testing) {
+      let info = await deadline(AdMob.requestConsentInfo(), 8000);
+      if (signal?.aborted) return "unavailable";
+      if (info.status === AdmobConsentStatus.REQUIRED && info.isConsentFormAvailable) {
+        info = await AdMob.showConsentForm();
+      }
+      if (info.canRequestAds !== true) return "consent";
+    }
+    if (signal?.aborted) return "unavailable";
+    if (!initialized) {
+      await deadline(AdMob.initialize({ initializeForTesting: unit.testing }), 8000);
+      initialized = true;
+    }
+    if (signal?.aborted) return "unavailable";
+    await deadline(AdMob.prepareRewardVideoAd({ adId: unit.id, isTesting: unit.testing, npa: true }), 12000);
+    if (signal?.aborted) return "unavailable";
+    // The pinned native SDK resolves this call only in its earned-reward callback.
+    // Dismissal before earning rejects with REWARDED_AD_CANCELLED.
+    const reward = await AdMob.showRewardVideoAd({ adId: unit.id });
+    return validReward(reward) ? "earned" : "closed";
+  } catch (error) {
+    return (error as { code?: unknown } | null)?.code === "REWARDED_AD_CANCELLED" ? "closed" : "unavailable";
+  } finally {
+    busy = false;
   }
 }

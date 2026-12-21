@@ -3,7 +3,6 @@ import {
   CaptionStyle,
   LutPreset,
   MusicMood,
-  SponsorCampaign,
   StockAsset,
   TransitionType,
   VideoProject,
@@ -126,39 +125,6 @@ export const VOICE_OPTIONS: { id: VoiceOption; label: string; character: string 
   { id: "Puck", label: "Mert (Erkek)", character: "Enerjik sosyal" },
   { id: "Zephyr", label: "Selin (Kadın)", character: "Sıcak hikaye" },
   { id: "Charon", label: "Arda (Erkek)", character: "Belgesel & haber" },
-];
-
-export const SPONSOR_CAMPAIGNS: SponsorCampaign[] = [
-  {
-    id: "aeterna_audio",
-    brand: "Aeterna Studio",
-    headline: "Stüdyo kalitesinde saf akustik deneyim.",
-    body: "İçerik üreticileri için sıfır gecikmeli aktif gürültü engelleme ve 48 saat pil ömrü.",
-    cta: "Koleksiyonu İncele",
-    category: "Ses Ekipmanı",
-    accentHex: "#E11D48",
-    previewImage: "/src/assets/images/scene_luxury_product_1797841713513.jpg",
-  },
-  {
-    id: "roast_craft",
-    brand: "Minoa Roastery",
-    headline: "Taze kavrulmuş tek kökenli çekirdekler kapında.",
-    body: "İlk abonelik siparişinde %20 indirim ve ücretsiz demleme rehberi hediye.",
-    cta: "Aboneliği Keşfet",
-    category: "Gurme Kahve",
-    accentHex: "#D97706",
-    previewImage: "/src/assets/images/scene_artisan_espresso_1797841710117.jpg",
-  },
-  {
-    id: "stride_run",
-    brand: "Veloce Run Lab",
-    headline: "Her şafakta kendi rekorunu yenile.",
-    body: "Karbon tabanlı yeni nesil yol koşu serisi şimdi Türkiye genelinde stokta.",
-    cta: "Seriyi Gör",
-    category: "Spor & Koşu",
-    accentHex: "#2563EB",
-    previewImage: "/src/assets/images/scene_street_runner_1797841710629.jpg",
-  },
 ];
 
 export const STUDIO_TEMPLATES: {

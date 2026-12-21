@@ -16,13 +16,10 @@ import { CinemaStage } from "./components/CinemaStage";
 import { ExportAdModal } from "./components/ExportAdModal";
 import {
   ProjectsView,
-  SponsorsView,
   TemplatesView,
 } from "./components/SecondaryViews";
-import { SponsorCard } from "./components/SponsorCard";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAInstallBanner";
 import { ActiveTab, TopBar } from "./components/TopBar";
-import { initializeMobileAds } from "./services/adService";
 import {
   CAPTION_STYLE_OPTIONS,
   createInitialProject,
@@ -80,11 +77,11 @@ function loadSavedProjects(): VideoProject[] {
 function loadSavedCredits(): number {
   try {
     const raw = localStorage.getItem(STORAGE_CREDITS_KEY);
-    if (raw === null) return 1;
+    if (raw === null) return 0;
     const num = Number(raw);
-    return Number.isFinite(num) && num >= 0 ? num : 1;
+    return Number.isSafeInteger(num) && num >= 0 ? num : 0;
   } catch {
-    return 1;
+    return 0;
   }
 }
 
@@ -147,7 +144,6 @@ export default function App() {
 
   // Export & Rewarded Ad modal
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState<"export" | "reward_only">("export");
 
   // Media & Engine refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -167,10 +163,6 @@ export default function App() {
       setSelectedSceneId(selectedScene.id);
     }
   }, [selectedScene, selectedSceneId]);
-
-  useEffect(() => {
-    initializeMobileAds().catch(() => {});
-  }, []);
 
   useEffect(() => {
     try {
@@ -711,13 +703,6 @@ export default function App() {
 
   const openExportModal = () => {
     setIsPlaying(false);
-    setModalMode("export");
-    setModalOpen(true);
-  };
-
-  const openRewardAdModal = () => {
-    setIsPlaying(false);
-    setModalMode("reward_only");
     setModalOpen(true);
   };
 
@@ -1468,17 +1453,8 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Compact Single-Row Native Sponsor Bar + Mobile Install */}
-              <div className="shrink-0 flex items-center gap-2">
-                <div className="flex-1 min-w-0">
-                  <SponsorCard
-                    hdCredits={hdCredits}
-                    onWatchRewardAd={openRewardAdModal}
-                  />
-                </div>
-                <div className="hidden xl:block shrink-0">
-                  <PWAInstallButton />
-                </div>
+              <div className="hidden xl:flex shrink-0 justify-end">
+                <PWAInstallButton />
               </div>
             </div>
           </div>
@@ -1504,19 +1480,12 @@ export default function App() {
           />
         )}
 
-        {activeTab === "sponsors" && (
-          <SponsorsView
-            hdCredits={hdCredits}
-            onWatchRewardAd={openRewardAdModal}
-          />
-        )}
       </main>
 
       <OfflineIndicator />
 
       <ExportAdModal
         isOpen={modalOpen}
-        initialMode={modalMode}
         project={project}
         mediaMap={mediaMapRef.current}
 
