@@ -1,0 +1,11 @@
+<!-- Add inside ios/App/App/Info.plist -->
+<key>GADApplicationIdentifier</key>
+<string>ca-app-pub-3940256099942544~1458002511</string>
+<key>NSPhotoLibraryUsageDescription</key>
+<string>Kare30, 30 saniyelik sosyal medya videoları oluşturmanız için fotoğraf ve videolarınıza erişir.</string>
+<key>NSPhotoLibraryAddUsageDescription</key>
+<string>Kare30, dışa aktardığınız videoları galerinize kaydetmek için izin ister.</string>
+<key>NSCameraUsageDescription</key>
+<string>Kare30, doğrudan sahne çekimi yapabilmeniz için kameraya erişir.</string>
+<key>NSUserTrackingUsageDescription</key>
+<string>Ücretsiz 1080p HD dışa aktarım sunabilmek için size daha uygun sponsorlu içerikler gösterilir.</string>

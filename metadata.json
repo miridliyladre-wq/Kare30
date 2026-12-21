@@ -1,0 +1,6 @@
+{
+  "name": "Kare30",
+  "description": "Sosyal medya için 30 saniyeye kadar gerçekçi sinematik videolar üreten, basit kullanımlı ve reklam destekli video stüdyosu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
