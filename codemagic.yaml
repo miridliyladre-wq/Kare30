@@ -1,0 +1,32 @@
+workflows:
+  kare30-ios-firebase:
+    name: Kare 30 iOS Firebase QA (Ad Hoc)
+    max_build_duration: 20
+    instance_type: mac_mini_m2
+    environment:
+      node: 24
+      xcode: latest
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.kare30.studio
+      vars:
+        CAP_TELEMETRY_DISABLED: '1'
+        CI: 'true'
+    scripts:
+      - name: Install dependencies and verify reward logic
+        script: |
+          npm ci --ignore-scripts
+          npm test
+      - name: Generate the iOS shell and sync the Google test ad build
+        script: |
+          npm run build
+          npx cap add ios --packagemanager SPM
+          npm run mobile:sync -- test ios
+          /usr/libexec/PlistBuddy -c 'Print :GADApplicationIdentifier' ios/App/App/Info.plist | grep -Fx 'ca-app-pub-3940256099942544~1458002511'
+      - name: Apply the Kare 30 Ad Hoc signing profile
+        script: xcode-project use-profiles
+      - name: Archive the signed IPA for Firebase only
+        script: xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
