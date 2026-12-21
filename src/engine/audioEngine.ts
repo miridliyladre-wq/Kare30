@@ -133,6 +133,11 @@ export class StudioAudioEngine {
     this.schedulerId = window.setInterval(() => this.scheduleLoop(), 40);
   }
 
+  public async dispose() {
+    this.stop();
+    if (this.ctx && this.ctx.state !== "closed") await this.ctx.close();
+  }
+
   public stop() {
     this.isPlaying = false;
     if (this.schedulerId !== null) {

@@ -24,6 +24,14 @@ cp .env.example .env
 npm run dev
 ```
 
+Doğrulama: `npm test` kayıt/medya regresyonlarını, `npm run lint` tipleri denetler.
+
+### Proje kaydı ve dışa aktarma
+
+- **Kaydet**, yüklenen fotoğraf, video ve müziği; üretilen seslendirmeyi tarayıcının IndexedDB depolamasına kaydeder. Kayıtlar aynı cihaz ve site adresinden **Projelerim** ile açılır. Tarayıcı verileri silinirse bunlar da silinir; bulut yedeği değildir. Önceki sürümün zaten attığı medya dosyaları geri getirilemez.
+- Dışa aktarma, H.264 video ile AAC ses kaydı destekleniyorsa MP4 üretir. Yalnızca WebM kaydedebilen tarayıcılarda gerçek biçim açıkça yazılır. İşleme bitince **İndir**, destekleyen cihazlarda ayrıca **Videoyu Paylaş** görünür. Fiziksel cihazlarda Kamera Rulosu/Fotoğraflar ve hedef uygulama paylaşımı ayrıca doğrulanmalıdır.
+- Yerel düzenleme için Gemini kullanmak zorunlu değildir; yapay zekâ komutları için sunucuda anahtar gerekir.
+
 Üretim derlemesi:
 
 ```bash

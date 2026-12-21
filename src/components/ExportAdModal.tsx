@@ -11,7 +11,6 @@ import {
   X,
 } from "lucide-react";
 import { SPONSOR_CAMPAIGNS } from "../data/presets";
-import { StudioAudioEngine } from "../engine/audioEngine";
 import { LoadedMedia } from "../engine/cinemaCanvas";
 import { exportProjectVideo, ExportResult } from "../engine/videoExporter";
 import { showNativeRewardedAd } from "../services/adService";
@@ -22,7 +21,6 @@ interface ExportAdModalProps {
   initialMode: "export" | "reward_only";
   project: VideoProject;
   mediaMap: Map<string, LoadedMedia>;
-  audioEngine: StudioAudioEngine;
   hdCredits: number;
   onConsumeCredit: () => void;
   onEarnCredit: () => void;
@@ -42,7 +40,6 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
   initialMode,
   project,
   mediaMap,
-  audioEngine,
   hdCredits,
   onConsumeCredit,
   onEarnCredit,
@@ -124,7 +121,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
     document.body.removeChild(a);
   };
 
-  const startRender = async (quality: "720p" | "1080p", watermark: boolean) => {
+  const startRender = async (quality: "720p" | "1080p", watermark: boolean, useCredit = false) => {
     setExportQuality(quality);
     setRenderProgress(0);
     setErrorMsg(null);
@@ -133,17 +130,16 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
       const result = await exportProjectVideo({
         project,
         mediaMap,
-        audioEngine,
-        quality,
+              quality,
         watermark,
         onProgress: (pct) => setRenderProgress(pct),
       });
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      if (useCredit) onConsumeCredit();
       const url = URL.createObjectURL(result.blob);
       setDownloadUrl(url);
       setExportResult(result);
       setPhase("done");
-      triggerFileDownload(url, result.filename);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Dışa aktarma tamamlanamadı."
@@ -154,8 +150,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
 
   const handleChoose1080p = async () => {
     if (hdCredits > 0) {
-      onConsumeCredit();
-      startRender("1080p", false);
+      startRender("1080p", false, true);
       return;
     }
     // Check native AdMob Rewarded Video on Android/iOS first
@@ -469,10 +464,10 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
               <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-white">
-                  {exportResult.filename} indirildi
+                  {exportResult.filename} hazır
                 </p>
                 <p className="text-xs text-zinc-400 tabular-nums">
-                  {exportQuality} · {(exportResult.blob.size / (1024 * 1024)).toFixed(2)} MB · Sosyal medyada paylaşıma hazır
+                  {exportQuality} · {(exportResult.blob.size / (1024 * 1024)).toFixed(2)} MB · {exportResult.extension.toUpperCase()}
                 </p>
               </div>
               <button
@@ -480,9 +475,28 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
                 onClick={() => triggerFileDownload(downloadUrl, exportResult.filename)}
                 className="h-9 px-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-colors"
               >
-                Tekrar İndir
+                İndir
               </button>
             </div>
+
+            {exportResult.extension === "webm" && (
+              <p className="text-xs text-amber-200">
+                Bu tarayıcı WebM kaydetti, MP4 değil. Paylaşacağınız uygulama WebM kabul etmiyorsa MP4 destekleyen bir tarayıcı kullanın.
+              </p>
+            )}
+            {typeof navigator.canShare === "function" && navigator.canShare({
+              files: [new File([exportResult.blob], exportResult.filename, { type: exportResult.blob.type })],
+            }) && (
+              <button type="button" className="w-full rounded-lg bg-rose-700 p-2 text-sm text-white"
+                onClick={() => navigator.share({
+                  files: [new File([exportResult.blob], exportResult.filename, { type: exportResult.blob.type })],
+                }).catch((error: DOMException) => {
+                  if (error.name !== "AbortError") setErrorMsg("Paylaşım açılamadı. Videoyu indirip paylaşabilirsiniz.");
+                })}>
+                Videoyu Paylaş
+              </button>
+            )}
+            {errorMsg && <p role="alert" className="text-xs text-rose-200">{errorMsg}</p>}
 
             {project.socialCaption && (
               <div className="rounded-xl border border-zinc-800 bg-[#0D0D10] p-4">

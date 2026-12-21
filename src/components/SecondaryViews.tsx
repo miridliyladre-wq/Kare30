@@ -131,7 +131,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 >
                   <div className="flex gap-3 items-start">
                     <div className="w-14 h-20 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800 shrink-0">
-                      {proj.scenes[0]?.src && (
+                      {proj.scenes[0]?.mediaType === "image" && proj.scenes[0].src && !proj.scenes[0].src.startsWith("stored:") && (
                         <img
                           src={proj.scenes[0].src}
                           alt={proj.title}

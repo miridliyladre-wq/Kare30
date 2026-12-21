@@ -55,14 +55,18 @@ import {
   VoiceOption,
 } from "./types/studio";
 
+import {
+  deleteProject, LEGACY_PROJECTS_KEY, listProjects, migrateLegacyProjects,
+  restoreProject, saveProject,
+} from "./services/projectStore";
+
 type StudioSubTab = "idea" | "scene" | "look" | "audio";
 
-const STORAGE_PROJECTS_KEY = "kare30_saved_projects_v1";
 const STORAGE_CREDITS_KEY = "kare30_hd_credits_v1";
 
 function loadSavedProjects(): VideoProject[] {
   try {
-    const raw = localStorage.getItem(STORAGE_PROJECTS_KEY);
+    const raw = localStorage.getItem(LEGACY_PROJECTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -115,6 +119,12 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [showSafeZones, setShowSafeZones] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [projectNotice, setProjectNotice] = useState("");
+  const projectStoreReady = useRef<Promise<void> | null>(null);
+  const projectOperation = useRef(false);
+  const saveBadgeTimer = useRef<number | undefined>(undefined);
+  const ownedMedia = useRef(new Set<string>());
+  const ownedMediaRef = ownedMedia.current;
 
   // AI Director state
   const [directorIdea, setDirectorIdea] = useState("");
@@ -165,6 +175,37 @@ export default function App() {
     }
   }, [hdCredits]);
 
+  useEffect(() => {
+    let active = true;
+    projectStoreReady.current ??= migrateLegacyProjects(loadSavedProjects());
+    projectStoreReady.current.then(listProjects).then((rows) => {
+      if (active) setSavedProjects(rows);
+    }).catch(() => {
+      if (active) setProjectNotice("Cihazdaki proje arşivi açılamadı. Tarayıcı depolama ayarlarını kontrol edin.");
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const activeSources = new Set([
+      ...project.scenes.map((scene) => scene.src),
+      project.customMusicUrl,
+      project.voiceoverAudioUrl,
+    ]);
+    for (const url of ownedMediaRef) {
+      if (activeSources.has(url)) continue;
+      URL.revokeObjectURL(url);
+      mediaMapRef.current.delete(url);
+      ownedMediaRef.delete(url);
+    }
+  }, [project.scenes, project.customMusicUrl, project.voiceoverAudioUrl, ownedMediaRef]);
+
+  useEffect(() => () => {
+    window.clearTimeout(saveBadgeTimer.current);
+    for (const url of ownedMediaRef) URL.revokeObjectURL(url);
+    ownedMediaRef.clear();
+  }, [ownedMediaRef]);
+
   // Preload all images & uploaded video clips referenced by current project
   useEffect(() => {
     let active = true;
@@ -196,7 +237,7 @@ export default function App() {
         video.muted = true;
         video.playsInline = true;
         video.preload = "auto";
-        video.onloadedmetadata = () => {
+        video.onloadeddata = () => {
           if (!active) return;
           mediaMapRef.current.set(src, {
             type: "video",
@@ -432,6 +473,7 @@ export default function App() {
     if (!file || !selectedScene) return;
     const isVideo = file.type.startsWith("video/");
     const objectUrl = URL.createObjectURL(file);
+    ownedMedia.current.add(objectUrl);
     updateSelectedScene({
       mediaType: isVideo ? "video" : "image",
       src: objectUrl,
@@ -445,6 +487,7 @@ export default function App() {
     const file = e.target.files?.[0];
     if (!file) return;
     const objectUrl = URL.createObjectURL(file);
+    ownedMedia.current.add(objectUrl);
     updateProject({
       customMusicUrl: objectUrl,
       customMusicName: file.name,
@@ -584,35 +627,25 @@ export default function App() {
     }
   };
 
-  const handleSaveProject = () => {
-    const persistable: VideoProject = {
-      ...project,
-      voiceoverAudioUrl: undefined,
-      customMusicUrl: undefined,
-      scenes: project.scenes.map((sc) =>
-        sc.src.startsWith("blob:")
-          ? {
-              ...sc,
-              mediaType: "image",
-              src: getAssetByKey(sc.assetKey || "istanbul_morning").src,
-            }
-          : sc
-      ),
-      updatedAt: Date.now(),
-    };
-
-    const nextList = [
-      persistable,
-      ...savedProjects.filter((p) => p.id !== persistable.id),
-    ].slice(0, 12);
-    setSavedProjects(nextList);
+  const handleSaveProject = async () => {
+    if (projectOperation.current) return;
+    projectOperation.current = true;
+    setJustSaved(false);
+    setProjectNotice("");
     try {
-      localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(nextList));
-    } catch {
-      // ignore localStorage limit
+      await projectStoreReady.current;
+      const snapshot = await saveProject(project);
+      setSavedProjects((rows) => [snapshot, ...rows.filter((row) => row.id !== snapshot.id)]);
+      setJustSaved(true);
+      window.clearTimeout(saveBadgeTimer.current);
+      saveBadgeTimer.current = window.setTimeout(() => setJustSaved(false), 1800);
+    } catch (error) {
+      setProjectNotice(error instanceof DOMException && error.name === "QuotaExceededError"
+        ? "Cihazda yeterli alan yok. Projenin önceki kaydı korunuyor."
+        : "Proje kaydedilemedi. Medya dosyalarını ve cihaz depolamasını kontrol edin.");
+    } finally {
+      projectOperation.current = false;
     }
-    setJustSaved(true);
-    window.setTimeout(() => setJustSaved(false), 1800);
   };
 
   const handleSelectTemplate = (templateId: string) => {
@@ -634,21 +667,40 @@ export default function App() {
     setActiveTab("studio");
   };
 
-  const handleLoadSavedProject = (proj: VideoProject) => {
-    setIsPlaying(false);
-    setCurrentTime(0);
-    setProject({ ...proj, scenes: proj.scenes.map((s) => ({ ...s })) });
-    setSelectedSceneId(proj.scenes[0]?.id || "");
-    setActiveTab("studio");
+  const handleLoadSavedProject = async (proj: VideoProject) => {
+    if (projectOperation.current) return;
+    projectOperation.current = true;
+    setProjectNotice("");
+    try {
+      await projectStoreReady.current;
+      const restored = await restoreProject(proj.id);
+      for (const url of [restored.customMusicUrl, restored.voiceoverAudioUrl, ...restored.scenes.map((sc) => sc.src)]) {
+        if (url?.startsWith("blob:")) ownedMedia.current.add(url);
+      }
+      setIsPlaying(false);
+      setCurrentTime(0);
+      setProject(restored);
+      setSelectedSceneId(restored.scenes[0]?.id || "");
+      setActiveTab("studio");
+    } catch {
+      setProjectNotice("Proje açılamadı veya medya dosyalarından biri eksik.");
+    } finally {
+      projectOperation.current = false;
+    }
   };
 
-  const handleDeleteSavedProject = (id: string) => {
-    const next = savedProjects.filter((p) => p.id !== id);
-    setSavedProjects(next);
+  const handleDeleteSavedProject = async (id: string) => {
+    if (projectOperation.current) return;
+    projectOperation.current = true;
+    setProjectNotice("");
     try {
-      localStorage.setItem(STORAGE_PROJECTS_KEY, JSON.stringify(next));
+      await projectStoreReady.current;
+      await deleteProject(id);
+      setSavedProjects((rows) => rows.filter((row) => row.id !== id));
     } catch {
-      // ignore
+      setProjectNotice("Proje silinemedi. Lütfen tekrar deneyin.");
+    } finally {
+      projectOperation.current = false;
     }
   };
 
@@ -692,6 +744,12 @@ export default function App() {
         onOpenExport={openExportModal}
       />
 
+      {projectNotice && (
+        <p role="alert" className="px-4 py-2 text-xs text-rose-200 bg-rose-950/60">
+          {projectNotice}
+          <button className="ml-3 underline" onClick={() => setProjectNotice("")}>Kapat</button>
+        </p>
+      )}
       <main className="flex-1 min-h-0 overflow-hidden">
         {activeTab === "studio" && (
           <div className="mx-auto h-full max-w-[1440px] px-4 sm:px-6 py-3 flex flex-col lg:grid lg:grid-cols-12 gap-3 lg:gap-4 min-h-0">
@@ -1422,7 +1480,7 @@ export default function App() {
         initialMode={modalMode}
         project={project}
         mediaMap={mediaMapRef.current}
-        audioEngine={audioEngineRef.current}
+
         hdCredits={hdCredits}
         onConsumeCredit={() => setHdCredits((c) => Math.max(0, c - 1))}
         onEarnCredit={() => setHdCredits((c) => c + 1)}
