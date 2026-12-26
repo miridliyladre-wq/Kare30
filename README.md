@@ -55,6 +55,14 @@ Test modu Google'ın örnek uygulama ve ödüllü birim kimliklerini birlikte ku
 
 Ödüllü reklam yalnızca dışa aktarma penceresinden, kullanıcı özellikle istediğinde açılır. Web’de reklam çağrısı yapılmaz. Açılış reklamı, banner, zorunlu geçiş ve sahte sponsor sayacı yok.
 
+### Telefonda yapay zekâ
+
+Telefon paketinin içinde sunucu yoktur. `VITE_API_BASE_URL` boşsa Fikir sekmesi, AI altyazı, AI seslendirme ve AI kalite kontrolü telefonda gizlenir; düzenleme, müzik ve indirme çalışır. Açmak için bu sunucuyu bir https adresinde yayınlayın, adresi `VITE_API_BASE_URL` olarak verip paketi yeniden üretin.
+
+Sunucu, ziyaretçi başına 10 dakikada 20 ve toplamda günde 500 yapay zekâ isteğiyle sınırlıdır (`AI_LIMIT_PER_CLIENT`, `AI_LIMIT_PER_DAY`). Sayaç bellektedir: sunucu yeniden başlayınca sıfırlanır, birden çok kopya çalışırsa her kopya ayrı sayar.
+
+`npm run mobile:sync` iOS fotoğraf, kamera ve mikrofon izin metinlerini de `Info.plist` dosyasına yazar.
+
 ### Canlı sürüm kapısı
 
 Önce Android ve iOS'ta Google test reklamıyla kazanma, erken kapatma ve ağ hatası; ayrıca 720p/1080p dosya indirme veya paylaşımı denenmelidir. Canlıya geçmeden önce mağaza kaydı/AdMob hazırlığı ve ilgili Google UMP gizlilik mesajlarını, reklam açıklaması ve gizlilik beyanlarını tamamlayın. `npm run mobile:sync -- live android` (veya `ios`) canlı uygulama kimliğini doğru platforma yazar ve aynı kipte web varlıklarını üretir; bu komut **mağazaya göndermez**. Canlı kod UMP olumlu yanıt vermedikçe istek yapmaz; kişiselleştirilmemiş istek kullanır ve ATT izni istemez.

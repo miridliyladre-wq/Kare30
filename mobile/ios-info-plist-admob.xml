@@ -1,9 +1,11 @@
-<!-- Add inside ios/App/App/Info.plist -->
+<!-- Reference only: scripts/configure-mobile-admob.mjs writes these into ios/App/App/Info.plist -->
 <key>GADApplicationIdentifier</key>
 <string>ca-app-pub-3940256099942544~1458002511</string>
 <key>NSPhotoLibraryUsageDescription</key>
-<string>Kare30, 30 saniyelik sosyal medya videoları oluşturmanız için fotoğraf ve videolarınıza erişir.</string>
+<string>Kare30, videonuza eklemek için seçtiğiniz fotoğraf ve videolara erişir.</string>
 <key>NSPhotoLibraryAddUsageDescription</key>
-<string>Kare30, dışa aktardığınız videoları galerinize kaydetmek için izin ister.</string>
+<string>Kare30, hazırladığınız videoyu Fotoğraflar'a kaydetmek için izin ister.</string>
 <key>NSCameraUsageDescription</key>
-<string>Kare30, doğrudan sahne çekimi yapabilmeniz için kameraya erişir.</string>
+<string>Kare30, videonuza eklemek üzere çekim yapabilmeniz için kameraya erişir.</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>Kare30, kamerayla video çekerken ses kaydedebilmek için mikrofona erişir.</string>

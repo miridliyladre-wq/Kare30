@@ -13,6 +13,7 @@ import {
 import { LoadedMedia } from "../engine/cinemaCanvas";
 import { exportProjectVideo, ExportResult } from "../engine/videoExporter";
 import { canOfferReward, canOpenAdPrivacy, openAdPrivacy, showNativeRewardedAd } from "../services/adService";
+import { AI_AVAILABLE, postAi } from "../services/aiService";
 import { getTotalDuration, VideoProject } from "../types/studio";
 
 interface ExportAdModalProps {
@@ -156,27 +157,20 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
     setQaLoading(true);
     setQaError(null);
     try {
-      const res = await fetch("/api/quality/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: project.title,
-          aspectRatio: project.aspectRatio,
-          totalDuration,
-          lut: project.lut,
-          musicMood: project.musicMood,
-          hasVoiceover: Boolean(project.voiceoverAudioUrl || project.voiceoverScript.trim()),
-          scenes: project.scenes.map((s) => ({
-            label: s.label,
-            caption: s.caption,
-            duration: s.duration,
-            motion: s.motion,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Analiz tamamlanamadı.");
-      setQaResult(data);
+      setQaResult(await postAi<QualityAnalysis>("/api/quality/analyze", {
+        title: project.title,
+        aspectRatio: project.aspectRatio,
+        totalDuration,
+        lut: project.lut,
+        musicMood: project.musicMood,
+        hasVoiceover: Boolean(project.voiceoverAudioUrl || project.voiceoverScript.trim()),
+        scenes: project.scenes.map((s) => ({
+          label: s.label,
+          caption: s.caption,
+          duration: s.duration,
+          motion: s.motion,
+        })),
+      }, "Analiz tamamlanamadı."));
     } catch (err) {
       setQaError(err instanceof Error ? err.message : "Analiz yapılamadı.");
     } finally {
@@ -233,7 +227,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
         {phase === "select" && (
           <div className="mt-4 space-y-3">
             {/* Free AI Quality Check */}
-            <div className="rounded-xl border border-zinc-800 bg-[#0D0D10] p-3.5">
+            {AI_AVAILABLE && <div className="rounded-xl border border-zinc-800 bg-[#0D0D10] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-zinc-100">
@@ -281,7 +275,7 @@ export const ExportAdModal: React.FC<ExportAdModalProps> = ({
                   )}
                 </div>
               )}
-            </div>
+            </div>}
 
             <div className="rounded-xl border border-[#E11D48]/50 bg-[#18181D] p-4">
               <div className="flex items-center justify-between gap-3">
