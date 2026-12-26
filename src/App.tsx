@@ -58,8 +58,25 @@ import {
   deleteProject, LEGACY_PROJECTS_KEY, listProjects, migrateLegacyProjects,
   restoreProject, saveProject,
 } from "./services/projectStore";
+import { AI_AVAILABLE, postAi } from "./services/aiService";
 
 type StudioSubTab = "idea" | "scene" | "look" | "audio";
+
+interface DirectorPlan {
+  projectTitle?: string;
+  lut?: LutPreset;
+  musicMood?: MusicMood;
+  captionStyle?: CaptionStyle;
+  voiceoverScript?: string;
+  socialCaption?: string;
+  scenes?: {
+    sceneAssetKey: string;
+    caption: string;
+    duration: number;
+    motion: CameraMotion;
+    transition: TransitionType;
+  }[];
+}
 
 const STORAGE_CREDITS_KEY = "kare30_hd_credits_v1";
 
@@ -96,9 +113,12 @@ const STUDIO_SUBTABS: {
   { id: "audio", label: "Ses", icon: AudioLines },
 ];
 
+// The idea tab is only the AI director, so it is dropped where AI has no server.
+const VISIBLE_SUBTABS = STUDIO_SUBTABS.filter((tab) => AI_AVAILABLE || tab.id !== "idea");
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("studio");
-  const [studioSubTab, setStudioSubTab] = useState<StudioSubTab>("idea");
+  const [studioSubTab, setStudioSubTab] = useState<StudioSubTab>(AI_AVAILABLE ? "idea" : "scene");
   const [mobileEditOpen, setMobileEditOpen] = useState(false);
   const [mobileAdvancedOpen, setMobileAdvancedOpen] = useState(false);
   const mobileFileInput = useRef<HTMLInputElement | null>(null);
@@ -141,6 +161,7 @@ export default function App() {
   // AI Caption polish state
   const [captionLoading, setCaptionLoading] = useState(false);
   const [captionSuggestions, setCaptionSuggestions] = useState<string[]>([]);
+  const [captionError, setCaptionError] = useState<string | null>(null);
 
   // Export & Rewarded Ad modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -501,32 +522,15 @@ export default function App() {
     setIsPlaying(false);
 
     try {
-      const res = await fetch("/api/director/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          idea: directorIdea.trim(),
-          targetDuration: directorDuration,
-          aspectRatio: project.aspectRatio,
-          tone: "gerçekçi sinematik",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Yönetmen planı oluşturulamadı.");
-      }
+      const data = await postAi<DirectorPlan>("/api/director/plan", {
+        idea: directorIdea.trim(),
+        targetDuration: directorDuration,
+        aspectRatio: project.aspectRatio,
+        tone: "gerçekçi sinematik",
+      }, "Yönetmen planı oluşturulamadı.");
 
       const mappedScenes: VideoScene[] = (data.scenes || []).map(
-        (
-          s: {
-            sceneAssetKey: string;
-            caption: string;
-            duration: number;
-            motion: CameraMotion;
-            transition: TransitionType;
-          },
-          idx: number
-        ) => {
+        (s, idx) => {
           const asset = getAssetByKey(s.sceneAssetKey);
           return {
             id: `ai_sc_${Date.now()}_${idx}`,
@@ -549,9 +553,9 @@ export default function App() {
       setProject((prev) => ({
         ...prev,
         title: data.projectTitle || prev.title,
-        lut: (data.lut as LutPreset) || prev.lut,
-        musicMood: (data.musicMood as MusicMood) || prev.musicMood,
-        captionStyle: (data.captionStyle as CaptionStyle) || prev.captionStyle,
+        lut: data.lut || prev.lut,
+        musicMood: data.musicMood || prev.musicMood,
+        captionStyle: data.captionStyle || prev.captionStyle,
         voiceoverScript: data.voiceoverScript || prev.voiceoverScript,
         voiceoverAudioUrl: undefined,
         socialCaption: data.socialCaption || prev.socialCaption,
@@ -575,19 +579,11 @@ export default function App() {
     setIsPlaying(false);
 
     try {
-      const res = await fetch("/api/voiceover/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: project.voiceoverScript.trim(),
-          voice: project.voiceoverVoice,
-          style: project.voiceoverStyle,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Seslendirme üretilemedi.");
-      }
+      const data = await postAi<{ audioBase64: string; mimeType?: string }>("/api/voiceover/generate", {
+        text: project.voiceoverScript.trim(),
+        voice: project.voiceoverVoice,
+        style: project.voiceoverStyle,
+      }, "Seslendirme üretilemedi.");
 
       const audioUrl = `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`;
       updateProject({ voiceoverAudioUrl: audioUrl });
@@ -604,21 +600,15 @@ export default function App() {
     if (!selectedScene || !selectedScene.caption.trim() || captionLoading) return;
     setCaptionLoading(true);
     setCaptionSuggestions([]);
+    setCaptionError(null);
     try {
-      const res = await fetch("/api/captions/rewrite", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          caption: selectedScene.caption,
-          context: project.title,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.suggestions)) {
-        setCaptionSuggestions(data.suggestions);
-      }
-    } catch {
-      // ignore non-critical error
+      const data = await postAi<{ suggestions?: string[] }>("/api/captions/rewrite", {
+        caption: selectedScene.caption,
+        context: project.title,
+      }, "Altyazı önerisi alınamadı.");
+      if (Array.isArray(data.suggestions)) setCaptionSuggestions(data.suggestions);
+    } catch (err) {
+      setCaptionError(err instanceof Error ? err.message : "Altyazı önerisi alınamadı.");
     } finally {
       setCaptionLoading(false);
     }
@@ -723,6 +713,34 @@ export default function App() {
       )
     : MAX_SCENE_DURATION;
 
+  const aspectRatioPicker = (
+    <div>
+      <label className="block text-xs text-zinc-400 mb-1.5">
+        Video Formatı
+      </label>
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#09090B] border border-zinc-800">
+        {(["9:16", "16:9", "1:1"] as AspectRatio[]).map(
+          (ratio) => (
+            <button
+              key={ratio}
+              type="button"
+              onClick={() =>
+                updateProject({ aspectRatio: ratio })
+              }
+              className={`h-8 rounded text-xs font-mono transition-colors ${
+                project.aspectRatio === ratio
+                  ? "bg-zinc-100 text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {ratio}
+            </button>
+          )
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="h-dvh w-full overflow-hidden bg-[#09090B] text-[#F4F4F5] flex flex-col">
       <TopBar
@@ -800,7 +818,7 @@ export default function App() {
                               requestAnimationFrame(() => document.getElementById("advanced-studio-tools")?.scrollIntoView({ block: "start" }));
                             }}
                             aria-expanded={mobileAdvancedOpen && studioSubTab === "audio"} aria-controls="advanced-studio-tools">
-                            Seslendirme
+                            {AI_AVAILABLE ? "Seslendirme" : "Ses ayarları"}
                           </button>
                         </div>
                         {project.customMusicName && <p className="truncate text-xs text-zinc-400">{project.customMusicName}</p>}
@@ -853,9 +871,9 @@ export default function App() {
                 <div
                   role="tablist"
                   aria-label="Stüdyo araç sekmeleri"
-                  className="shrink-0 grid grid-cols-4 gap-1 p-2 border-b border-zinc-800 bg-[#0D0D10]"
+                  className={`shrink-0 grid ${AI_AVAILABLE ? "grid-cols-4" : "grid-cols-3"} gap-1 p-2 border-b border-zinc-800 bg-[#0D0D10]`}
                 >
-                  {STUDIO_SUBTABS.map((tab) => {
+                  {VISIBLE_SUBTABS.map((tab) => {
                     const Icon = tab.icon;
                     const active = studioSubTab === tab.id;
                     return (
@@ -927,31 +945,7 @@ export default function App() {
                             </div>
                           </div>
 
-                          <div>
-                            <label className="block text-xs text-zinc-400 mb-1.5">
-                              Video Formatı
-                            </label>
-                            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#09090B] border border-zinc-800">
-                              {(["9:16", "16:9", "1:1"] as AspectRatio[]).map(
-                                (ratio) => (
-                                  <button
-                                    key={ratio}
-                                    type="button"
-                                    onClick={() =>
-                                      updateProject({ aspectRatio: ratio })
-                                    }
-                                    className={`h-8 rounded text-xs font-mono transition-colors ${
-                                      project.aspectRatio === ratio
-                                        ? "bg-zinc-100 text-zinc-950 font-semibold"
-                                        : "text-zinc-400 hover:text-zinc-200"
-                                    }`}
-                                  >
-                                    {ratio}
-                                  </button>
-                                )
-                              )}
-                            </div>
-                          </div>
+                          {aspectRatioPicker}
                         </div>
 
                         {/* Quick One-Click Starter Prompts */}
@@ -1075,7 +1069,7 @@ export default function App() {
                           <label className="text-xs text-zinc-400">
                             Sahne Altyazısı
                           </label>
-                          <button
+                          {AI_AVAILABLE && <button
                             type="button"
                             disabled={
                               captionLoading || !selectedScene.caption.trim()
@@ -1086,7 +1080,7 @@ export default function App() {
                             {captionLoading
                               ? "Öneriliyor..."
                               : "AI İle Güçlendir"}
-                          </button>
+                          </button>}
                         </div>
                         <input
                           type="text"
@@ -1098,6 +1092,9 @@ export default function App() {
                           placeholder="Ekranda görünecek kısa cümle..."
                           className="w-full h-9 rounded-lg border border-zinc-800 bg-[#09090B] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
                         />
+                        {captionError && (
+                          <p role="alert" className="mt-2 text-xs text-rose-400">{captionError}</p>
+                        )}
                         {captionSuggestions.length > 0 && (
                           <div className="mt-2 space-y-1">
                             {captionSuggestions.map((sug, i) => (
@@ -1190,6 +1187,7 @@ export default function App() {
                   {/* SUB-TAB 3: Sinema Görünümü & Renk */}
                   {studioSubTab === "look" && (
                     <div className="space-y-4">
+                      {!AI_AVAILABLE && aspectRatioPicker}
                       <div>
                         <p className="text-xs text-zinc-400 mb-2">
                           Sinema Renk Profili (LUT)
@@ -1304,7 +1302,7 @@ export default function App() {
                   {/* SUB-TAB 4: Türkçe AI Seslendirme & Müzik */}
                   {studioSubTab === "audio" && (
                     <div className="space-y-4">
-                      <div className="space-y-2">
+                      {AI_AVAILABLE && <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-medium text-zinc-300">
                             Türkçe AI Seslendirme
@@ -1362,9 +1360,9 @@ export default function App() {
                         {voiceError && (
                           <p className="text-xs text-rose-400">{voiceError}</p>
                         )}
-                      </div>
+                      </div>}
 
-                      <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+                      <div className={`space-y-2.5 ${AI_AVAILABLE ? "pt-3 border-t border-zinc-800/80" : ""}`}>
                         <div className="flex items-center justify-between">
                           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
                             <Music className="w-3.5 h-3.5 text-zinc-400" />

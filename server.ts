@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
 import { createServer as createViteServer } from "vite";
+import { allowedOrigins, cors, createLimiter, limitRequests } from "./serverGuard.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,12 +92,22 @@ function extractApiError(err: unknown): { status: number; message: string } {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: "10mb" }));
+  // Behind a hosting proxy, set TRUST_PROXY_HOPS so limits apply per visitor, not to everyone.
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 0);
+  app.use("/api", cors(allowedOrigins(process.env.ALLOWED_ORIGINS)));
+  app.use(express.json({ limit: "100kb" }));
 
   // Health check
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
+
+  // Every POST below spends AI quota.
+  app.post("/api/*", limitRequests(createLimiter({
+    perClient: Number(process.env.AI_LIMIT_PER_CLIENT) || 20,
+    windowMs: 10 * 60 * 1000,
+    perDay: Number(process.env.AI_LIMIT_PER_DAY) || 500,
+  })));
 
   // 1. AI Director: Turns a simple Turkish idea into a timed <=30s cinematic storyboard
   app.post("/api/director/plan", async (req, res) => {
@@ -129,7 +140,7 @@ Kurallar:
 
       const interaction = await ai.interactions.create({
         model: "gemini-helium",
-        input: `Video Fikri: ${idea.trim()}\nHedef Süre: ${clampedDuration} saniye\nFormat: ${aspectRatio}\nAnlatım Tonu: ${tone}`,
+        input: `Video Fikri: ${idea.trim().slice(0, 500)}\nHedef Süre: ${clampedDuration} saniye\nFormat: ${String(aspectRatio).slice(0, 10)}\nAnlatım Tonu: ${String(tone).slice(0, 60)}`,
         system_instruction: systemInstruction,
         generation_config: { thinking_level: "low" },
         store: false,
@@ -235,7 +246,7 @@ Kurallar:
             annotations: [
               {
                 type: "speech_metadata",
-                style: typeof style === "string" && style.trim() ? style.trim() : "Doğal ve net anlatım",
+                style: typeof style === "string" && style.trim() ? style.trim().slice(0, 120) : "Doğal ve net anlatım",
               },
             ],
           },
@@ -278,7 +289,7 @@ Kurallar:
 
       const interaction = await ai.interactions.create({
         model: "gemini-helium",
-        input: `Mevcut sahne altyazısı: "${caption.trim()}"\nProje bağlamı: "${String(context).slice(0, 200)}"\nBu sahne için 3 farklı kısa, dikkat çekici, doğal Türkçe sosyal medya altyazı önerisi ver (her biri en fazla 7 kelime).`,
+        input: `Mevcut sahne altyazısı: "${caption.trim().slice(0, 200)}"\nProje bağlamı: "${String(context).slice(0, 200)}"\nBu sahne için 3 farklı kısa, dikkat çekici, doğal Türkçe sosyal medya altyazı önerisi ver (her biri en fazla 7 kelime).`,
         generation_config: { thinking_level: "minimal" },
         store: false,
         response_format: {

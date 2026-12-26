@@ -12,6 +12,22 @@ export const APP_IDS = {
   },
 };
 
+/** iOS closes an app that opens the photo library or camera without these texts. */
+export const IOS_USAGE_TEXTS = {
+  NSPhotoLibraryUsageDescription: "Kare30, videonuza eklemek için seçtiğiniz fotoğraf ve videolara erişir.",
+  NSPhotoLibraryAddUsageDescription: "Kare30, hazırladığınız videoyu Fotoğraflar'a kaydetmek için izin ister.",
+  NSCameraUsageDescription: "Kare30, videonuza eklemek üzere çekim yapabilmeniz için kameraya erişir.",
+  NSMicrophoneUsageDescription: "Kare30, kamerayla video çekerken ses kaydedebilmek için mikrofona erişir.",
+};
+
+export function configureIOSUsageTexts(xml) {
+  const missing = Object.entries(IOS_USAGE_TEXTS).filter(([key]) => !xml.includes(`<key>${key}</key>`));
+  if (!missing.length) return xml;
+  if (!xml.includes("<dict>")) throw Error("Info.plist yapısı beklenenden farklı.");
+  const pairs = missing.map(([key, text]) => `<key>${key}</key>\n\t<string>${text}</string>`);
+  return xml.replace("<dict>", `<dict>\n\t${pairs.join("\n\t")}`);
+}
+
 export function configureAndroid(xml, id) {
   const marker = "com.google.android.gms.ads.APPLICATION_ID";
   const tag = `<meta-data android:name="${marker}" android:value="${id}" />`;
@@ -40,7 +56,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const configs = {
     android: ["android/app/src/main/AndroidManifest.xml", configureAndroid],
-    ios: ["ios/App/App/Info.plist", configureIOS],
+    ios: ["ios/App/App/Info.plist", (xml, id) => configureIOSUsageTexts(configureIOS(xml, id))],
   };
   const platforms = target === "all" ? ["android", "ios"] : [target];
   const changes = platforms.map((platform) => {
